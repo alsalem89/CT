@@ -1,0 +1,997 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== Primitive Helpers ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCompositeId(id) {
+      return id is string && id.size() > 0 && id.size() <= 260 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isVerified() && request.auth.token.email == 't289070400763@moe.edu.kw';
+    }
+
+    function profileExists(uid) {
+      return exists(/databases/$(database)/documents/teacherProfiles/$(uid));
+    }
+
+    function getUserRole() {
+      return profileExists(request.auth.uid)
+        ? get(/databases/$(database)/documents/teacherProfiles/$(request.auth.uid)).data.role
+        : 'Teacher';
+    }
+
+    function isActiveAccount() {
+      return !profileExists(request.auth.uid)
+        || get(/databases/$(database)/documents/teacherProfiles/$(request.auth.uid)).data.active == true;
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() || (isVerified() && isActiveAccount() && getUserRole() == 'Super Admin');
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || (isVerified() && isActiveAccount() && getUserRole() == 'Admin');
+    }
+
+    function isReviewer() {
+      return isAdmin() || (isVerified() && isActiveAccount() && getUserRole() == 'Reviewer');
+    }
+
+    function emailInviteId() {
+      return request.auth.token.email is string
+        ? ('inv_' + request.auth.token.email.lower().replace('[^a-z0-9_\\-]', '_'))
+        : 'inv_none';
+    }
+
+    function hasActiveRoleInvite() {
+      return isVerified()
+        && request.auth.token.email is string
+        && exists(/databases/$(database)/documents/roleInvites/$(emailInviteId()))
+        && get(/databases/$(database)/documents/roleInvites/$(emailInviteId())).data.active == true;
+    }
+
+    function isAllowedMember() {
+      return isBootstrappedSuperAdmin() || (
+        isVerified() && isActiveAccount() && (
+          isAdmin() || isReviewer() || hasActiveRoleInvite() ||
+          !exists(/databases/$(database)/documents/settings/platform) ||
+          get(/databases/$(database)/documents/settings/platform).data.strictDomainEnforcement == false ||
+          request.auth.token.email in get(/databases/$(database)/documents/settings/platform).data.testEmails ||
+          (
+            request.auth.token.email is string &&
+            request.auth.token.email.split('@').size() == 2 &&
+            request.auth.token.email.split('@')[1] in get(/databases/$(database)/documents/settings/platform).data.allowedDomains
+          )
+        )
+      );
+    }
+
+    function isNonEmptyStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidStage(stage) {
+      return stage in ['primary', 'middle', 'high'];
+    }
+
+    // ==================== Entity Validators ====================
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+          'allowedDomains', 'testEmails', 'strictDomainEnforcement',
+          'maxUploadSizeMb', 'activeTermId', 'activeTermName', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'allowedDomains', 'testEmails', 'strictDomainEnforcement',
+          'maxUploadSizeMb', 'activeTermId', 'activeTermName', 'updatedAt', 'updatedBy'
+        ])
+        && data.allowedDomains is list && data.allowedDomains.size() <= 30
+        && (data.allowedDomains.size() == 0 || (data.allowedDomains[0] is string && data.allowedDomains[0].size() <= 100))
+        && data.testEmails is list && data.testEmails.size() <= 100
+        && (data.testEmails.size() == 0 || (data.testEmails[0] is string && data.testEmails[0].size() <= 200))
+        && data.strictDomainEnforcement is bool
+        && data.maxUploadSizeMb is number && data.maxUploadSizeMb >= 1 && data.maxUploadSizeMb <= 100
+        && isValidId(data.activeTermId)
+        && isNonEmptyStr(data.activeTermName, 2, 120)
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeacherProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'school', 'specialty', 'stage', 'role',
+          'sharesCount', 'uniqueDownloadsCount', 'totalPoints', 'termPoints',
+          'reviewedCount', 'approvedReviewsCount', 'rejectedReviewsCount',
+          'changesRequestedCount', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'school', 'specialty', 'stage', 'role',
+          'sharesCount', 'uniqueDownloadsCount', 'totalPoints', 'termPoints',
+          'reviewedCount', 'approvedReviewsCount', 'rejectedReviewsCount',
+          'changesRequestedCount', 'lastPointTxId', 'active', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isNonEmptyStr(data.displayName, 2, 120)
+        && isOptStr(data.school, 150)
+        && isOptStr(data.specialty, 120)
+        && data.stage in ['primary', 'middle', 'high', 'unspecified']
+        && data.role in ['Teacher', 'Reviewer', 'Admin', 'Super Admin']
+        && data.sharesCount is number && data.sharesCount >= 0
+        && data.uniqueDownloadsCount is number && data.uniqueDownloadsCount >= 0
+        && data.totalPoints is number && data.totalPoints >= 0
+        && data.termPoints is number && data.termPoints >= 0
+        && data.reviewedCount is number && data.reviewedCount >= 0
+        && data.approvedReviewsCount is number && data.approvedReviewsCount >= 0
+        && data.rejectedReviewsCount is number && data.rejectedReviewsCount >= 0
+        && data.changesRequestedCount is number && data.changesRequestedCount >= 0
+        && (!data.keys().hasAny(['lastPointTxId']) || isOptStr(data.lastPointTxId, 260))
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeacherPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'emailVerified', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'emailVerified', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isNonEmptyStr(data.email, 3, 200)
+        && data.emailVerified is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTerm(data) {
+      return data.keys().hasAll(['id', 'name', 'startDate', 'endDate', 'isActive', 'createdAt'])
+        && data.keys().hasOnly(['id', 'name', 'startDate', 'endDate', 'isActive', 'createdAt'])
+        && isValidId(data.id)
+        && isNonEmptyStr(data.name, 2, 120)
+        && isNonEmptyStr(data.startDate, 4, 32)
+        && isNonEmptyStr(data.endDate, 4, 32)
+        && data.isActive is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSubject(data) {
+      return data.keys().hasAll([
+          'id', 'stageId', 'gradeNumber', 'semester', 'name', 'order', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'stageId', 'gradeNumber', 'semester', 'name', 'order', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidStage(data.stageId)
+        && data.gradeNumber is number && data.gradeNumber >= 1 && data.gradeNumber <= 12
+        && data.semester in [1, 2]
+        && isNonEmptyStr(data.name, 2, 120)
+        && data.order is number && data.order >= 0
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUnit(data) {
+      return data.keys().hasAll([
+          'id', 'subjectId', 'stageId', 'gradeNumber', 'semester', 'title', 'order', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'subjectId', 'stageId', 'gradeNumber', 'semester', 'title', 'order', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.subjectId)
+        && isValidStage(data.stageId)
+        && data.gradeNumber is number && data.gradeNumber >= 1 && data.gradeNumber <= 12
+        && data.semester in [1, 2]
+        && isNonEmptyStr(data.title, 2, 160)
+        && data.order is number && data.order >= 0
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLesson(data) {
+      return data.keys().hasAll([
+          'id', 'unitId', 'subjectId', 'stageId', 'gradeNumber', 'semester',
+          'lessonCode', 'title', 'keywords', 'order', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'unitId', 'subjectId', 'stageId', 'gradeNumber', 'semester',
+          'lessonCode', 'title', 'keywords', 'order', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.unitId)
+        && isValidId(data.subjectId)
+        && isValidStage(data.stageId)
+        && data.gradeNumber is number && data.gradeNumber >= 1 && data.gradeNumber <= 12
+        && data.semester in [1, 2]
+        && isNonEmptyStr(data.lessonCode, 1, 40)
+        && isNonEmptyStr(data.title, 2, 200)
+        && data.keywords is list && data.keywords.size() <= 15
+        && (data.keywords.size() == 0 || (data.keywords[0] is string && data.keywords[0].size() <= 60))
+        && data.order is number && data.order >= 0
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResource(data) {
+      return data.keys().hasAll([
+          'id', 'authorId', 'authorName', 'stageId', 'gradeNumber', 'subjectId', 'subjectName',
+          'semester', 'unitId', 'unitTitle', 'lessonId', 'lessonTitle', 'resourceType',
+          'title', 'description', 'toolsUsed', 'keywords', 'deliveryMode', 'rightsConfirmed',
+          'status', 'revisionNumber', 'publishPointsAwarded', 'uniqueDownloadsCount',
+          'ratingSum', 'ratingCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'authorId', 'authorName', 'authorSchool', 'stageId', 'gradeNumber',
+          'subjectId', 'subjectName', 'semester', 'unitId', 'unitTitle', 'lessonId', 'lessonTitle',
+          'resourceType', 'title', 'description', 'toolsUsed', 'keywords', 'deliveryMode',
+          'storagePath', 'fileName', 'fileMimeType', 'fileSizeBytes', 'fileUrl', 'externalUrl',
+          'rightsConfirmed', 'status', 'revisionNumber', 'reviewer1Id', 'reviewer1Name',
+          'reviewer2Id', 'reviewer2Name', 'reviewNote', 'publishPointsAwarded',
+          'uniqueDownloadsCount', 'lastDownloadBy', 'ratingSum', 'ratingCount', 'lastRatedBy',
+          'publishedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.authorId)
+        && isNonEmptyStr(data.authorName, 2, 120)
+        && (!data.keys().hasAny(['authorSchool']) || isOptStr(data.authorSchool, 150))
+        && isValidStage(data.stageId)
+        && data.gradeNumber is number && data.gradeNumber >= 1 && data.gradeNumber <= 12
+        && isValidId(data.subjectId)
+        && isNonEmptyStr(data.subjectName, 2, 120)
+        && data.semester in [1, 2]
+        && isValidId(data.unitId)
+        && isNonEmptyStr(data.unitTitle, 2, 160)
+        && isValidId(data.lessonId)
+        && isNonEmptyStr(data.lessonTitle, 2, 200)
+        && data.resourceType in [
+          'presentation', 'image', 'video', 'interactive_game',
+          'worksheet', 'quiz', 'activity', 'other'
+        ]
+        && isNonEmptyStr(data.title, 3, 160)
+        && isNonEmptyStr(data.description, 10, 1500)
+        && data.toolsUsed is list && data.toolsUsed.size() <= 12
+        && (data.toolsUsed.size() == 0 || (data.toolsUsed[0] is string && data.toolsUsed[0].size() <= 60))
+        && data.keywords is list && data.keywords.size() <= 15
+        && (data.keywords.size() == 0 || (data.keywords[0] is string && data.keywords[0].size() <= 60))
+        && data.deliveryMode in ['storage_file', 'external_link']
+        && (!data.keys().hasAny(['storagePath']) || isOptStr(data.storagePath, 400))
+        && (!data.keys().hasAny(['fileName']) || isOptStr(data.fileName, 200))
+        && (!data.keys().hasAny(['fileMimeType']) || isOptStr(data.fileMimeType, 120))
+        && (!data.keys().hasAny(['fileSizeBytes']) || (data.fileSizeBytes is number && data.fileSizeBytes >= 0))
+        && (!data.keys().hasAny(['fileUrl']) || isOptStr(data.fileUrl, 1000))
+        && (!data.keys().hasAny(['externalUrl']) || isOptStr(data.externalUrl, 1000))
+        && data.rightsConfirmed == true
+        && data.status in ['pending_review', 'first_approved', 'published', 'changes_requested', 'rejected']
+        && data.revisionNumber is number && data.revisionNumber >= 1
+        && (!data.keys().hasAny(['reviewer1Id']) || data.reviewer1Id == null || isValidId(data.reviewer1Id))
+        && (!data.keys().hasAny(['reviewer1Name']) || data.reviewer1Name == null || isOptStr(data.reviewer1Name, 120))
+        && (!data.keys().hasAny(['reviewer2Id']) || data.reviewer2Id == null || isValidId(data.reviewer2Id))
+        && (!data.keys().hasAny(['reviewer2Name']) || data.reviewer2Name == null || isOptStr(data.reviewer2Name, 120))
+        && (!data.keys().hasAny(['reviewNote']) || data.reviewNote == null || isOptStr(data.reviewNote, 800))
+        && data.publishPointsAwarded is bool
+        && data.uniqueDownloadsCount is number && data.uniqueDownloadsCount >= 0
+        && (!data.keys().hasAny(['lastDownloadBy']) || isValidId(data.lastDownloadBy))
+        && data.ratingSum is number && data.ratingSum >= 0
+        && data.ratingCount is number && data.ratingCount >= 0
+        && (!data.keys().hasAny(['lastRatedBy']) || isValidId(data.lastRatedBy))
+        && (!data.keys().hasAny(['publishedAt']) || data.publishedAt == null || data.publishedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+          'id', 'resourceId', 'resourceTitle', 'authorId', 'revisionNumber',
+          'reviewerId', 'reviewerName', 'decision', 'comment', 'previousStatus', 'newStatus', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'resourceId', 'resourceTitle', 'authorId', 'revisionNumber',
+          'reviewerId', 'reviewerName', 'decision', 'comment', 'previousStatus', 'newStatus', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.resourceId)
+        && isNonEmptyStr(data.resourceTitle, 1, 160)
+        && isValidId(data.authorId)
+        && data.revisionNumber is number && data.revisionNumber >= 1
+        && isValidId(data.reviewerId)
+        && isNonEmptyStr(data.reviewerName, 1, 120)
+        && data.decision in ['approve_first', 'approve_final', 'request_changes', 'reject']
+        && isOptStr(data.comment, 800)
+        && isNonEmptyStr(data.previousStatus, 2, 40)
+        && isNonEmptyStr(data.newStatus, 2, 40)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDownload(data) {
+      return data.keys().hasAll(['id', 'resourceId', 'authorId', 'downloaderId', 'createdAt'])
+        && data.keys().hasOnly(['id', 'resourceId', 'authorId', 'downloaderId', 'createdAt'])
+        && isValidCompositeId(data.id)
+        && isValidId(data.resourceId)
+        && isValidId(data.authorId)
+        && isValidId(data.downloaderId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPointTransaction(data) {
+      return data.keys().hasAll([
+          'id', 'teacherId', 'teacherName', 'points', 'type', 'reason', 'termId', 'actorId', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'teacherId', 'teacherName', 'points', 'type', 'reason',
+          'resourceId', 'resourceTitle', 'termId', 'actorId', 'createdAt'
+        ])
+        && isValidCompositeId(data.id)
+        && isValidId(data.teacherId)
+        && isNonEmptyStr(data.teacherName, 1, 120)
+        && data.points is number && data.points > 0 && data.points <= 100
+        && data.type in ['publish_reward', 'unique_download_reward', 'admin_adjustment']
+        && isNonEmptyStr(data.reason, 2, 240)
+        && (!data.keys().hasAny(['resourceId']) || isValidId(data.resourceId))
+        && (!data.keys().hasAny(['resourceTitle']) || isOptStr(data.resourceTitle, 160))
+        && isValidId(data.termId)
+        && isValidId(data.actorId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRating(data) {
+      return data.keys().hasAll(['id', 'resourceId', 'raterId', 'rating', 'createdAt'])
+        && data.keys().hasOnly(['id', 'resourceId', 'raterId', 'rating', 'createdAt'])
+        && isValidCompositeId(data.id)
+        && isValidId(data.resourceId)
+        && isValidId(data.raterId)
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'recipientId', 'title', 'body', 'read', 'createdAt'])
+        && data.keys().hasOnly(['id', 'recipientId', 'title', 'body', 'resourceId', 'read', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.recipientId)
+        && isNonEmptyStr(data.title, 2, 160)
+        && isNonEmptyStr(data.body, 2, 500)
+        && (!data.keys().hasAny(['resourceId']) || isValidId(data.resourceId))
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'id', 'actorId', 'actorName', 'action', 'targetType', 'targetId', 'details', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'actorId', 'actorName', 'action', 'targetType', 'targetId', 'details', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.actorId)
+        && isNonEmptyStr(data.actorName, 1, 120)
+        && isNonEmptyStr(data.action, 2, 100)
+        && isNonEmptyStr(data.targetType, 2, 60)
+        && isNonEmptyStr(data.targetId, 1, 160)
+        && isNonEmptyStr(data.details, 2, 600)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRoleInvite(data) {
+      return data.keys().hasAll([
+          'id', 'email', 'role', 'label', 'active', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'email', 'role', 'label', 'schoolHint', 'specialtyHint', 'stageHint',
+          'active', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isNonEmptyStr(data.email, 3, 200)
+        && data.role in ['Teacher', 'Reviewer', 'Admin']
+        && isNonEmptyStr(data.label, 2, 120)
+        && (!data.keys().hasAny(['schoolHint']) || isOptStr(data.schoolHint, 150))
+        && (!data.keys().hasAny(['specialtyHint']) || isOptStr(data.specialtyHint, 120))
+        && (!data.keys().hasAny(['stageHint']) || data.stageHint in ['primary', 'middle', 'high', 'unspecified'])
+        && data.active is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ==================== Settings ====================
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if false;
+      allow create, update: if isValidId(settingId)
+        && settingId == 'platform'
+        && isAdmin()
+        && isValidSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // ==================== Teacher Profiles (Public / Leaderboard) ====================
+    match /teacherProfiles/{profileId} {
+      allow get: if isValidId(profileId) && isSignedIn();
+      allow list: if isSignedIn() && (resource.data.active == true || isAdmin());
+
+      allow create: if isValidId(profileId)
+        && isOwner(profileId)
+        && isValidTeacherProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && (
+          incoming().role == 'Teacher'
+          || (isBootstrappedSuperAdmin() && incoming().role == 'Super Admin')
+          || (
+            hasActiveRoleInvite()
+            && get(/databases/$(database)/documents/roleInvites/$(emailInviteId())).data.role in ['Teacher', 'Reviewer', 'Admin']
+            && incoming().role == get(/databases/$(database)/documents/roleInvites/$(emailInviteId())).data.role
+          )
+        )
+        && incoming().sharesCount == 0
+        && incoming().uniqueDownloadsCount == 0
+        && incoming().totalPoints == 0
+        && incoming().termPoints == 0
+        && incoming().reviewedCount == 0
+        && incoming().approvedReviewsCount == 0
+        && incoming().rejectedReviewsCount == 0
+        && incoming().changesRequestedCount == 0
+        && !incoming().keys().hasAny(['lastPointTxId'])
+        && incoming().active == true
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(profileId)
+        && isVerified()
+        && isValidTeacherProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Owner edits own non-privileged profile fields
+          (
+            isOwner(profileId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'school', 'specialty', 'stage', 'updatedAt'])
+          )
+          ||
+          // Action 2: Reviewer updates own review counters (+1)
+          (
+            isReviewer()
+            && isOwner(profileId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'reviewedCount', 'approvedReviewsCount', 'rejectedReviewsCount', 'changesRequestedCount', 'updatedAt'
+            ])
+            && incoming().reviewedCount == existing().reviewedCount + 1
+            && (
+              incoming().approvedReviewsCount + incoming().rejectedReviewsCount + incoming().changesRequestedCount
+              == existing().approvedReviewsCount + existing().rejectedReviewsCount + existing().changesRequestedCount + 1
+            )
+            && incoming().approvedReviewsCount >= existing().approvedReviewsCount
+            && incoming().rejectedReviewsCount >= existing().rejectedReviewsCount
+            && incoming().changesRequestedCount >= existing().changesRequestedCount
+          )
+          ||
+          // Action 3: Reviewer 2 awards +10 publish points atomically with publish transaction
+          (
+            isReviewer()
+            && request.auth.uid != profileId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'sharesCount', 'totalPoints', 'termPoints', 'lastPointTxId', 'updatedAt'
+            ])
+            && incoming().lastPointTxId is string
+            && !exists(/databases/$(database)/documents/pointTransactions/$(incoming().lastPointTxId))
+            && existsAfter(/databases/$(database)/documents/pointTransactions/$(incoming().lastPointTxId))
+            && getAfter(/databases/$(database)/documents/pointTransactions/$(incoming().lastPointTxId)).data.teacherId == profileId
+            && getAfter(/databases/$(database)/documents/pointTransactions/$(incoming().lastPointTxId)).data.type == 'publish_reward'
+            && getAfter(/databases/$(database)/documents/pointTransactions/$(incoming().lastPointTxId)).data.points == 10
+            && incoming().sharesCount == existing().sharesCount + 1
+            && incoming().totalPoints == existing().totalPoints + 10
+            && incoming().termPoints == existing().termPoints + 10
+          )
+          ||
+          // Action 4: Another verified member triggers first-time unique download (+2 pts) atomically
+          (
+            isAllowedMember()
+            && request.auth.uid != profileId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'uniqueDownloadsCount', 'totalPoints', 'termPoints', 'lastPointTxId', 'updatedAt'
+            ])
+            && incoming().lastPointTxId is string
+            && !exists(/databases/$(database)/documents/pointTransactions/$(incoming().lastPointTxId))
+            && existsAfter(/databases/$(database)/documents/pointTransactions/$(incoming().lastPointTxId))
+            && getAfter(/databases/$(database)/documents/pointTransactions/$(incoming().lastPointTxId)).data.teacherId == profileId
+            && getAfter(/databases/$(database)/documents/pointTransactions/$(incoming().lastPointTxId)).data.type == 'unique_download_reward'
+            && getAfter(/databases/$(database)/documents/pointTransactions/$(incoming().lastPointTxId)).data.points == 2
+            && incoming().uniqueDownloadsCount == existing().uniqueDownloadsCount + 1
+            && incoming().totalPoints == existing().totalPoints + 2
+            && incoming().termPoints == existing().termPoints + 2
+          )
+          ||
+          // Action 5: Admin role/active management or term points reset
+          (
+            isAdmin()
+            && (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['role', 'active', 'updatedAt'])
+                && (incoming().role in ['Teacher', 'Reviewer'] || isSuperAdmin())
+                && (existing().role != 'Super Admin' || isSuperAdmin())
+              )
+              ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['termPoints', 'updatedAt'])
+                && incoming().termPoints == 0
+                && incoming().totalPoints == existing().totalPoints
+              )
+            )
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // ==================== Teacher Private PII ====================
+    match /teacherPrivate/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(uid)
+        && isOwner(uid)
+        && isValidTeacherPrivate(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(uid)
+        && isOwner(uid)
+        && isValidTeacherPrivate(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'emailVerified', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // ==================== Academic Terms ====================
+    match /terms/{termId} {
+      allow get: if isValidId(termId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(termId)
+        && isAdmin()
+        && isValidTerm(incoming())
+        && incoming().id == termId;
+      allow delete: if isValidId(termId) && isSuperAdmin();
+    }
+
+    // ==================== Curriculum: Subjects, Units, Lessons ====================
+    match /subjects/{subjectId} {
+      allow get: if isValidId(subjectId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(subjectId)
+        && isAdmin()
+        && isValidSubject(incoming())
+        && incoming().id == subjectId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(subjectId)
+        && isAdmin()
+        && isValidSubject(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['stageId', 'gradeNumber', 'semester', 'name', 'order', 'updatedAt']);
+      allow delete: if isValidId(subjectId) && isAdmin();
+    }
+
+    match /units/{unitId} {
+      allow get: if isValidId(unitId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(unitId)
+        && isAdmin()
+        && isValidUnit(incoming())
+        && incoming().id == unitId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/subjects/$(incoming().subjectId));
+      allow update: if isValidId(unitId)
+        && isAdmin()
+        && isValidUnit(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['subjectId', 'stageId', 'gradeNumber', 'semester', 'title', 'order', 'updatedAt']);
+      allow delete: if isValidId(unitId) && isAdmin();
+    }
+
+    match /lessons/{lessonId} {
+      allow get: if isValidId(lessonId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(lessonId)
+        && isAdmin()
+        && isValidLesson(incoming())
+        && incoming().id == lessonId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/units/$(incoming().unitId))
+        && existsAfter(/databases/$(database)/documents/subjects/$(incoming().subjectId));
+      allow update: if isValidId(lessonId)
+        && isAdmin()
+        && isValidLesson(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'unitId', 'subjectId', 'stageId', 'gradeNumber', 'semester', 'lessonCode', 'title', 'keywords', 'order', 'updatedAt'
+        ]);
+      allow delete: if isValidId(lessonId) && isAdmin();
+    }
+
+    // ==================== Educational Resources (Dual-Reviewer Workflow) ====================
+    match /resources/{resourceId} {
+      // Unapproved resources are strictly hidden from regular teachers
+      allow get: if isValidId(resourceId)
+        && isSignedIn()
+        && (
+          existing().status == 'published'
+          || existing().authorId == request.auth.uid
+          || isReviewer()
+        );
+
+      allow list: if isSignedIn()
+        && (
+          resource.data.status == 'published'
+          || resource.data.authorId == request.auth.uid
+          || isReviewer()
+        );
+
+      allow create: if isValidId(resourceId)
+        && isAllowedMember()
+        && isValidResource(incoming())
+        && incoming().id == resourceId
+        && incoming().authorId == request.auth.uid
+        && incoming().status == 'pending_review'
+        && incoming().revisionNumber == 1
+        && incoming().publishPointsAwarded == false
+        && incoming().uniqueDownloadsCount == 0
+        && incoming().ratingSum == 0
+        && incoming().ratingCount == 0
+        && !incoming().keys().hasAny(['reviewer1Id', 'reviewer1Name', 'reviewer2Id', 'reviewer2Name', 'publishedAt', 'lastDownloadBy', 'lastRatedBy'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/lessons/$(incoming().lessonId));
+
+      allow update: if isValidId(resourceId)
+        && isVerified()
+        && isValidResource(incoming())
+        && incoming().id == existing().id
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action A: Author resubmits after changes_requested -> resets dual approval cycle
+          (
+            isOwner(existing().authorId)
+            && isAllowedMember()
+            && existing().status == 'changes_requested'
+            && incoming().status == 'pending_review'
+            && incoming().revisionNumber == existing().revisionNumber + 1
+            && incoming().reviewer1Id == null
+            && incoming().reviewer1Name == null
+            && incoming().reviewer2Id == null
+            && incoming().reviewer2Name == null
+            && incoming().publishPointsAwarded == existing().publishPointsAwarded
+            && incoming().uniqueDownloadsCount == existing().uniqueDownloadsCount
+            && incoming().ratingSum == existing().ratingSum
+            && incoming().ratingCount == existing().ratingCount
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'resourceType', 'title', 'description', 'toolsUsed', 'keywords',
+              'deliveryMode', 'storagePath', 'fileName', 'fileMimeType', 'fileSizeBytes',
+              'fileUrl', 'externalUrl', 'rightsConfirmed', 'status', 'revisionNumber',
+              'reviewer1Id', 'reviewer1Name', 'reviewer2Id', 'reviewer2Name', 'reviewNote', 'updatedAt'
+            ])
+          )
+          ||
+          // Action B: Reviewer 1 approves (pending_review -> first_approved)
+          (
+            isReviewer()
+            && request.auth.uid != existing().authorId
+            && existing().status == 'pending_review'
+            && incoming().status == 'first_approved'
+            && incoming().reviewer1Id == request.auth.uid
+            && incoming().reviewer2Id == null
+            && incoming().publishPointsAwarded == false
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'reviewer1Id', 'reviewer1Name', 'reviewNote', 'updatedAt'
+            ])
+          )
+          ||
+          // Action C: Reviewer 2 approves (first_approved -> published) — MUST differ from Reviewer 1 and Author
+          (
+            isReviewer()
+            && request.auth.uid != existing().authorId
+            && request.auth.uid != existing().reviewer1Id
+            && existing().status == 'first_approved'
+            && incoming().status == 'published'
+            && incoming().reviewer1Id == existing().reviewer1Id
+            && incoming().reviewer2Id == request.auth.uid
+            && incoming().publishedAt == request.time
+            && incoming().publishPointsAwarded == true
+            && !exists(/databases/$(database)/documents/pointTransactions/$('publish_' + resourceId))
+            && existsAfter(/databases/$(database)/documents/pointTransactions/$('publish_' + resourceId))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'reviewer2Id', 'reviewer2Name', 'reviewNote', 'publishedAt', 'publishPointsAwarded', 'updatedAt'
+            ])
+          )
+          ||
+          // Action D: Reviewer requests changes or rejects (only before published)
+          (
+            isReviewer()
+            && request.auth.uid != existing().authorId
+            && (existing().status != 'first_approved' || request.auth.uid != existing().reviewer1Id)
+            && existing().status in ['pending_review', 'first_approved']
+            && incoming().status in ['changes_requested', 'rejected']
+            && incoming().reviewNote is string && incoming().reviewNote.size() >= 3
+            && incoming().publishPointsAwarded == existing().publishPointsAwarded
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'reviewNote', 'updatedAt'
+            ])
+          )
+          ||
+          // Action E: First-time unique download by another verified teacher on published resource
+          (
+            isAllowedMember()
+            && existing().status == 'published'
+            && request.auth.uid != existing().authorId
+            && incoming().lastDownloadBy == request.auth.uid
+            && incoming().uniqueDownloadsCount == existing().uniqueDownloadsCount + 1
+            && !exists(/databases/$(database)/documents/downloads/$(resourceId + '_' + request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/downloads/$(resourceId + '_' + request.auth.uid))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'uniqueDownloadsCount', 'lastDownloadBy', 'updatedAt'
+            ])
+          )
+          ||
+          // Action F: First-time rating by a verified teacher on published resource
+          (
+            isAllowedMember()
+            && existing().status == 'published'
+            && request.auth.uid != existing().authorId
+            && incoming().lastRatedBy == request.auth.uid
+            && incoming().ratingCount == existing().ratingCount + 1
+            && !exists(/databases/$(database)/documents/resourceRatings/$(resourceId + '_' + request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/resourceRatings/$(resourceId + '_' + request.auth.uid))
+            && incoming().ratingSum == existing().ratingSum + getAfter(/databases/$(database)/documents/resourceRatings/$(resourceId + '_' + request.auth.uid)).data.rating
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'ratingSum', 'ratingCount', 'lastRatedBy', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(resourceId)
+        && (
+          isAdmin()
+          || (isOwner(existing().authorId) && existing().status in ['pending_review', 'changes_requested', 'rejected'])
+        );
+    }
+
+    // ==================== Reviews Audit Trail ====================
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId)
+        && isSignedIn()
+        && (isReviewer() || existing().authorId == request.auth.uid);
+
+      allow list: if isSignedIn()
+        && (isReviewer() || resource.data.authorId == request.auth.uid);
+
+      allow create: if isValidId(reviewId)
+        && isReviewer()
+        && isValidReview(incoming())
+        && incoming().id == reviewId
+        && incoming().reviewerId == request.auth.uid
+        && incoming().authorId != request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/resources/$(incoming().resourceId));
+
+      allow update, delete: if false;
+    }
+
+    // ==================== Unique Downloads ====================
+    match /downloads/{downloadId} {
+      allow get: if isValidCompositeId(downloadId)
+        && isSignedIn()
+        && (existing().downloaderId == request.auth.uid || existing().authorId == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (resource.data.downloaderId == request.auth.uid || resource.data.authorId == request.auth.uid || isAdmin());
+
+      allow create: if isValidCompositeId(downloadId)
+        && isAllowedMember()
+        && isValidDownload(incoming())
+        && incoming().id == downloadId
+        && incoming().downloaderId == request.auth.uid
+        && incoming().authorId != request.auth.uid
+        && downloadId == incoming().resourceId + '_' + request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/resources/$(incoming().resourceId))
+        && get(/databases/$(database)/documents/resources/$(incoming().resourceId)).data.status == 'published'
+        && get(/databases/$(database)/documents/resources/$(incoming().resourceId)).data.authorId == incoming().authorId;
+
+      allow update, delete: if false;
+    }
+
+    // ==================== Point Transactions Ledger ====================
+    match /pointTransactions/{txId} {
+      allow get: if isValidCompositeId(txId)
+        && isSignedIn()
+        && (existing().teacherId == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (resource.data.teacherId == request.auth.uid || isAdmin());
+
+      allow create: if isValidCompositeId(txId)
+        && isVerified()
+        && isValidPointTransaction(incoming())
+        && incoming().id == txId
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          // Publish reward (+10) created atomically by Reviewer 2 during final approval
+          (
+            isReviewer()
+            && incoming().type == 'publish_reward'
+            && incoming().points == 10
+            && incoming().resourceId is string
+            && txId == 'publish_' + incoming().resourceId
+            && incoming().teacherId != request.auth.uid
+            && exists(/databases/$(database)/documents/resources/$(incoming().resourceId))
+            && get(/databases/$(database)/documents/resources/$(incoming().resourceId)).data.status == 'first_approved'
+            && getAfter(/databases/$(database)/documents/resources/$(incoming().resourceId)).data.status == 'published'
+            && get(/databases/$(database)/documents/resources/$(incoming().resourceId)).data.publishPointsAwarded == false
+            && getAfter(/databases/$(database)/documents/resources/$(incoming().resourceId)).data.publishPointsAwarded == true
+          )
+          ||
+          // Unique download reward (+2) created atomically with DownloadRecord
+          (
+            isAllowedMember()
+            && incoming().type == 'unique_download_reward'
+            && incoming().points == 2
+            && incoming().resourceId is string
+            && txId == 'download_' + incoming().resourceId + '_' + request.auth.uid
+            && incoming().teacherId != request.auth.uid
+            && !exists(/databases/$(database)/documents/downloads/$(incoming().resourceId + '_' + request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/downloads/$(incoming().resourceId + '_' + request.auth.uid))
+          )
+        );
+
+      allow update, delete: if false;
+    }
+
+    // ==================== Resource Ratings ====================
+    match /resourceRatings/{ratingId} {
+      allow get: if isValidCompositeId(ratingId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.raterId == request.auth.uid;
+
+      allow create: if isValidCompositeId(ratingId)
+        && isAllowedMember()
+        && isValidRating(incoming())
+        && incoming().id == ratingId
+        && incoming().raterId == request.auth.uid
+        && ratingId == incoming().resourceId + '_' + request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/resources/$(incoming().resourceId))
+        && get(/databases/$(database)/documents/resources/$(incoming().resourceId)).data.status == 'published'
+        && get(/databases/$(database)/documents/resources/$(incoming().resourceId)).data.authorId != request.auth.uid;
+
+      allow update, delete: if false;
+    }
+
+    // ==================== Notifications ====================
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId)
+        && isSignedIn()
+        && existing().recipientId == request.auth.uid;
+
+      allow list: if isSignedIn()
+        && resource.data.recipientId == request.auth.uid;
+
+      allow create: if isValidId(notificationId)
+        && isReviewer()
+        && isValidNotification(incoming())
+        && incoming().id == notificationId
+        && incoming().read == false
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidId(notificationId)
+        && isOwner(existing().recipientId)
+        && isValidNotification(incoming())
+        && incoming().recipientId == existing().recipientId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+        && incoming().read == true;
+
+      allow delete: if isValidId(notificationId) && isOwner(existing().recipientId);
+    }
+
+    // ==================== Audit Logs ====================
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(logId)
+        && isReviewer()
+        && isValidAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // ==================== Pre-Assigned Role Invites ====================
+    match /roleInvites/{inviteId} {
+      allow get: if isValidId(inviteId)
+        && (isAdmin() || (isVerified() && inviteId == emailInviteId()));
+
+      allow list: if isAdmin();
+
+      allow create: if isValidId(inviteId)
+        && isAdmin()
+        && isValidRoleInvite(incoming())
+        && incoming().id == inviteId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(inviteId)
+        && isAdmin()
+        && isValidRoleInvite(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'email', 'role', 'label', 'schoolHint', 'specialtyHint', 'stageHint', 'active', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(inviteId) && isAdmin();
+    }
+  }
+}

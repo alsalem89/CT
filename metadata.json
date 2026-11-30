@@ -1,0 +1,6 @@
+{
+  "name": "المعلم المبدع - Creative Teacher",
+  "description": "منصة تعليمية متكاملة لمعلمي وزارة التربية بدولة الكويت لتبادل الموارد والإبداعات التعليمية الرقمية مع نظام مراجعة ثنائي ونقاط تميز.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

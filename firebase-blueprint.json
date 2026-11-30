@@ -1,0 +1,1000 @@
+{
+  "entities": {
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global configuration for membership domains, test emails, upload limits, and active academic term.",
+      "type": "object",
+      "properties": {
+        "allowedDomains": {
+          "type": "array",
+          "description": "Official MOE email domains configured by Super Admin."
+        },
+        "testEmails": {
+          "type": "array",
+          "description": "Explicitly approved test email accounts in pilot/test mode."
+        },
+        "strictDomainEnforcement": {
+          "type": "boolean",
+          "description": "When true, restricts interactive participation to allowedDomains or testEmails."
+        },
+        "maxUploadSizeMb": {
+          "type": "number",
+          "description": "Maximum allowed upload size in megabytes."
+        },
+        "activeTermId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activeTermName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "allowedDomains",
+        "testEmails",
+        "strictDomainEnforcement",
+        "maxUploadSizeMb",
+        "activeTermId",
+        "activeTermName"
+      ]
+    },
+    "TeacherProfile": {
+      "title": "TeacherProfile",
+      "description": "Public teacher profile and leaderboard metrics (zero PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "school": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "specialty": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["primary", "middle", "high", "unspecified"]
+        },
+        "role": {
+          "type": "string",
+          "enum": ["Teacher", "Reviewer", "Admin", "Super Admin"]
+        },
+        "sharesCount": {
+          "type": "number"
+        },
+        "uniqueDownloadsCount": {
+          "type": "number"
+        },
+        "totalPoints": {
+          "type": "number"
+        },
+        "termPoints": {
+          "type": "number"
+        },
+        "reviewedCount": {
+          "type": "number"
+        },
+        "approvedReviewsCount": {
+          "type": "number"
+        },
+        "rejectedReviewsCount": {
+          "type": "number"
+        },
+        "changesRequestedCount": {
+          "type": "number"
+        },
+        "lastPointTxId": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "school",
+        "specialty",
+        "stage",
+        "role",
+        "sharesCount",
+        "uniqueDownloadsCount",
+        "totalPoints",
+        "termPoints",
+        "reviewedCount",
+        "approvedReviewsCount",
+        "rejectedReviewsCount",
+        "changesRequestedCount",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeacherPrivate": {
+      "title": "TeacherPrivate",
+      "description": "Isolated PII record containing teacher email and verification metadata.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "emailVerified": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "emailVerified", "createdAt", "updatedAt"]
+    },
+    "AcademicTerm": {
+      "title": "AcademicTerm",
+      "description": "Academic term window for seasonal teacher rankings.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "startDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "endDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "startDate", "endDate", "isActive", "createdAt"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Curriculum subject under a specific stage, grade (1-12), and semester.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stageId": {
+          "type": "string",
+          "enum": ["primary", "middle", "high"]
+        },
+        "gradeNumber": {
+          "type": "number"
+        },
+        "semester": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "order": {
+          "type": "number"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "stageId",
+        "gradeNumber",
+        "semester",
+        "name",
+        "order",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Unit": {
+      "title": "Unit",
+      "description": "Curriculum unit belonging to a subject.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stageId": {
+          "type": "string",
+          "enum": ["primary", "middle", "high"]
+        },
+        "gradeNumber": {
+          "type": "number"
+        },
+        "semester": {
+          "type": "number"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "order": {
+          "type": "number"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "subjectId",
+        "stageId",
+        "gradeNumber",
+        "semester",
+        "title",
+        "order",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Lesson": {
+      "title": "Lesson",
+      "description": "Curriculum lesson belonging to a unit.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unitId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stageId": {
+          "type": "string",
+          "enum": ["primary", "middle", "high"]
+        },
+        "gradeNumber": {
+          "type": "number"
+        },
+        "semester": {
+          "type": "number"
+        },
+        "lessonCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "keywords": {
+          "type": "array"
+        },
+        "order": {
+          "type": "number"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "unitId",
+        "subjectId",
+        "stageId",
+        "gradeNumber",
+        "semester",
+        "lessonCode",
+        "title",
+        "keywords",
+        "order",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EducationalResource": {
+      "title": "EducationalResource",
+      "description": "Teacher-submitted educational resource governed by dual-reviewer approval.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "authorSchool": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "stageId": {
+          "type": "string",
+          "enum": ["primary", "middle", "high"]
+        },
+        "gradeNumber": {
+          "type": "number"
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "semester": {
+          "type": "number"
+        },
+        "unitId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unitTitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "lessonId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lessonTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "resourceType": {
+          "type": "string",
+          "enum": [
+            "presentation",
+            "image",
+            "video",
+            "interactive_game",
+            "worksheet",
+            "quiz",
+            "activity",
+            "other"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1500
+        },
+        "toolsUsed": {
+          "type": "array"
+        },
+        "keywords": {
+          "type": "array"
+        },
+        "deliveryMode": {
+          "type": "string",
+          "enum": ["storage_file", "external_link"]
+        },
+        "storagePath": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "fileMimeType": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "fileSizeBytes": {
+          "type": "number"
+        },
+        "fileUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "externalUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "rightsConfirmed": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending_review",
+            "first_approved",
+            "published",
+            "changes_requested",
+            "rejected"
+          ]
+        },
+        "revisionNumber": {
+          "type": "number"
+        },
+        "reviewer1Id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reviewer1Name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "reviewer2Id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reviewer2Name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "reviewNote": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "publishPointsAwarded": {
+          "type": "boolean"
+        },
+        "uniqueDownloadsCount": {
+          "type": "number"
+        },
+        "lastDownloadBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "ratingSum": {
+          "type": "number"
+        },
+        "ratingCount": {
+          "type": "number"
+        },
+        "lastRatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "publishedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "authorId",
+        "authorName",
+        "stageId",
+        "gradeNumber",
+        "subjectId",
+        "subjectName",
+        "semester",
+        "unitId",
+        "unitTitle",
+        "lessonId",
+        "lessonTitle",
+        "resourceType",
+        "title",
+        "description",
+        "toolsUsed",
+        "keywords",
+        "deliveryMode",
+        "rightsConfirmed",
+        "status",
+        "revisionNumber",
+        "publishPointsAwarded",
+        "uniqueDownloadsCount",
+        "ratingSum",
+        "ratingCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReviewRecord": {
+      "title": "ReviewRecord",
+      "description": "Immutable review decision log entry.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "resourceId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "resourceTitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "revisionNumber": {
+          "type": "number"
+        },
+        "reviewerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reviewerName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "decision": {
+          "type": "string",
+          "enum": ["approve_first", "approve_final", "request_changes", "reject"]
+        },
+        "comment": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "previousStatus": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "newStatus": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "resourceId",
+        "resourceTitle",
+        "authorId",
+        "revisionNumber",
+        "reviewerId",
+        "reviewerName",
+        "decision",
+        "comment",
+        "previousStatus",
+        "newStatus",
+        "createdAt"
+      ]
+    },
+    "DownloadRecord": {
+      "title": "DownloadRecord",
+      "description": "Deterministic unique download record per resource and user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 260,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "resourceId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "downloaderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "resourceId", "authorId", "downloaderId", "createdAt"]
+    },
+    "PointTransaction": {
+      "title": "PointTransaction",
+      "description": "Immutable points ledger entry preventing duplicate rewards.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 260,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teacherId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teacherName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "points": {
+          "type": "number"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["publish_reward", "unique_download_reward", "admin_adjustment"]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "resourceId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "resourceTitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "termId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "actorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "teacherId",
+        "teacherName",
+        "points",
+        "type",
+        "reason",
+        "termId",
+        "actorId",
+        "createdAt"
+      ]
+    },
+    "ResourceRating": {
+      "title": "ResourceRating",
+      "description": "Teacher rating (1-5) for a published resource.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 260,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "resourceId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "raterId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "rating": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "resourceId", "raterId", "rating", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User notification for review outcomes and points earned.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipientId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "resourceId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "recipientId", "title", "body", "read", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable admin and moderation audit log.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "targetType": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "targetId": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "actorId", "actorName", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "RoleInvite": {
+      "title": "RoleInvite",
+      "description": "Admin-managed pre-assigned role and test-account invite keyed by sanitized lowercase email.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": ["Teacher", "Reviewer", "Admin"]
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "schoolHint": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "specialtyHint": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "stageHint": {
+          "type": "string",
+          "enum": ["primary", "middle", "high", "unspecified"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "email", "role", "label", "active", "createdBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Global platform configuration (allowedDomains, testEmails, upload limits, active term)."
+    },
+    "/teacherProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/TeacherProfile" },
+      "description": "Public teacher profile and leaderboard counters."
+    },
+    "/teacherPrivate/{uid}": {
+      "schema": { "$ref": "#/entities/TeacherPrivate" },
+      "description": "Isolated PII document holding teacher email."
+    },
+    "/terms/{termId}": {
+      "schema": { "$ref": "#/entities/AcademicTerm" },
+      "description": "Academic term windows."
+    },
+    "/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "Curriculum subjects by stage, grade 1-12, and semester."
+    },
+    "/units/{unitId}": {
+      "schema": { "$ref": "#/entities/Unit" },
+      "description": "Curriculum units belonging to a subject."
+    },
+    "/lessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/Lesson" },
+      "description": "Curriculum lessons belonging to a unit."
+    },
+    "/resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/EducationalResource" },
+      "description": "Educational resources with dual-approval workflow."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ReviewRecord" },
+      "description": "Immutable review log entries."
+    },
+    "/downloads/{downloadId}": {
+      "schema": { "$ref": "#/entities/DownloadRecord" },
+      "description": "Unique download records keyed as {resourceId}_{downloaderId}."
+    },
+    "/pointTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/PointTransaction" },
+      "description": "Immutable points transaction ledger."
+    },
+    "/resourceRatings/{ratingId}": {
+      "schema": { "$ref": "#/entities/ResourceRating" },
+      "description": "Unique teacher rating records keyed as {resourceId}_{raterId}."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Per-user notifications."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable governance and moderation audit log."
+    },
+    "/roleInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/RoleInvite" },
+      "description": "Pre-assigned roles and test account directory managed by Admins."
+    }
+  }
+}
